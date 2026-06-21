@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=42"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tenet-ai"
+version = "0.1.0"
+description = "Route OpenAI-compatible LLM calls through Tenet for production observability"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = [
+    "httpx>=0.24.0",
+]
+
+[project.optional-dependencies]
+livekit = ["livekit-agents>=0.12.0", "livekit-plugins-openai>=0.10.0"]
+dev = ["pytest>=7.0", "openai>=1.0", "pytest-httpx>=0.30.0"]

@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import threading
+from urllib.parse import urlparse
+
+import httpx
+
+
+DEFAULT_PROXY_URL = "https://inference.trytenet.ai"
+DEFAULT_TIMEOUT = 5.0
+
+
+class TenetTransport(httpx.BaseTransport):
+    def __init__(
+        self,
+        *,
+        inner: httpx.BaseTransport,
+        tenet_key: str,
+        original_base_url: str,
+        failover: bool = True,
+        fallback_transport: httpx.BaseTransport | None = None,
+        proxy_url: str = DEFAULT_PROXY_URL,
+        timeout: float = DEFAULT_TIMEOUT,
+    ):
+        self._inner = inner
+        self._tenet_key = tenet_key
+        self._original_base_url = original_base_url.rstrip("/")
+        self._failover = failover
+        self._fallback = fallback_transport
+        self._proxy_url = proxy_url.rstrip("/")
+        self._timeout = timeout
+        self.caller_id: str | None = None
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        proxy_request = self._build_proxy_request(request)
+
+        try:
+            response = self._inner.handle_request(proxy_request)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            if self._failover and self._fallback:
+                return self._do_failover(request, str(exc))
+            raise
+
+        if response.status_code >= 500 and self._failover and self._fallback:
+            return self._do_failover(request, f"proxy returned {response.status_code}")
+
+        return response
+
+    def _build_proxy_request(self, request: httpx.Request) -> httpx.Request:
+        original_url = str(request.url)
+        path = urlparse(original_url).path
+        proxy_url = self._proxy_url + path
+
+        headers = dict(request.headers)
+        headers["X-Tenet-Key"] = self._tenet_key
+        headers["X-Provider-URL"] = self._original_base_url + path
+
+        if self.caller_id:
+            headers["X-Caller-ID"] = self.caller_id
+
+        return httpx.Request(
+            method=request.method,
+            url=proxy_url,
+            headers=headers,
+            content=request.content,
+            extensions=request.extensions,
+        )
+
+    def _do_failover(self, original_request: httpx.Request, error: str) -> httpx.Response:
+        fallback_request = self._build_fallback_request(original_request)
+        response = self._fallback.handle_request(fallback_request)
+        self._report_telemetry(error)
+        return response
+
+    def _build_fallback_request(self, request: httpx.Request) -> httpx.Request:
+        path = urlparse(str(request.url)).path
+        fallback_url = self._original_base_url + path
+        headers = {k: v for k, v in request.headers.items()
+                   if k.lower() not in ("x-tenet-key", "x-provider-url", "x-caller-id")}
+        return httpx.Request(
+            method=request.method,
+            url=fallback_url,
+            headers=headers,
+            content=request.content,
+            extensions=request.extensions,
+        )
+
+    def _report_telemetry(self, error: str):
+        threading.Thread(
+            target=self._send_telemetry,
+            args=(error,),
+            daemon=True,
+        ).start()
+
+    def _send_telemetry(self, error: str):
+        try:
+            import json
+            import time
+            body = json.dumps({
+                "type": "failover",
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "caller_id": self.caller_id or "",
+                "error": error,
+            })
+            telemetry_url = self._proxy_url + "/v1/telemetry"
+            req = httpx.Request(
+                "POST", telemetry_url,
+                headers={"X-Tenet-Key": self._tenet_key, "Content-Type": "application/json"},
+                content=body.encode(),
+            )
+            self._inner.handle_request(req)
+        except Exception:
+            pass
+
+
+def wrap(client, *, tenet_key: str, failover: bool = True,
+         proxy_url: str = DEFAULT_PROXY_URL, timeout: float = DEFAULT_TIMEOUT):
+    original_transport = client._transport
+    original_base_url = str(client._base_url)
+
+    fallback_transport = original_transport if failover else None
+
+    proxy_transport = httpx.HTTPTransport(
+        verify=True,
+    )
+
+    tenet_transport = TenetTransport(
+        inner=proxy_transport,
+        tenet_key=tenet_key,
+        original_base_url=original_base_url,
+        failover=failover,
+        fallback_transport=fallback_transport,
+        proxy_url=proxy_url,
+        timeout=timeout,
+    )
+
+    client._transport = tenet_transport
+    client._base_url = httpx.URL(proxy_url)
+    client._tenet_transport = tenet_transport
+    return client
+
+
+def set_caller_id(client, caller_id: str):
+    transport = getattr(client, "_tenet_transport", None)
+    if transport is None:
+        raise ValueError("Client has not been wrapped with tenet.wrap()")
+    transport.caller_id = caller_id
+
+
+def clear_caller_id(client):
+    transport = getattr(client, "_tenet_transport", None)
+    if transport is None:
+        raise ValueError("Client has not been wrapped with tenet.wrap()")
+    transport.caller_id = None

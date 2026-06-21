@@ -1,0 +1,153 @@
+import httpx
+import pytest
+from unittest.mock import AsyncMock, patch, MagicMock
+import json
+
+from tenet.core import TenetTransport, wrap, set_caller_id, clear_caller_id
+
+PROXY_URL = "https://inference.trytenet.ai"
+
+
+class FakeTransport(httpx.BaseTransport):
+    def __init__(self, response_status=200, response_json=None):
+        self.last_request = None
+        self._status = response_status
+        self._json = response_json or {"choices": [{"message": {"content": "Hi"}, "finish_reason": "stop"}]}
+
+    def handle_request(self, request):
+        self.last_request = request
+        body = json.dumps(self._json).encode()
+        return httpx.Response(self._status, content=body, headers={"content-type": "application/json"})
+
+
+def make_client(transport=None):
+    """Create a minimal httpx-backed openai-like client for testing."""
+    t = transport or FakeTransport()
+    client = httpx.Client(transport=t, base_url="https://api.openai.com")
+    return client, t
+
+
+def test_rewrites_url():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert inner.last_request.url.host == "inference.trytenet.ai"
+
+
+def test_injects_tenet_key():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions",
+                            headers={"Authorization": "Bearer sk_xxx"},
+                            json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert inner.last_request.headers["X-Tenet-Key"] == "tk_xxx"
+
+
+def test_preserves_auth():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions",
+                            headers={"Authorization": "Bearer sk_provider"},
+                            json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert inner.last_request.headers["Authorization"] == "Bearer sk_provider"
+
+
+def test_injects_provider_url():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.groq.com/openai")
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert inner.last_request.headers["X-Provider-URL"] == "https://api.groq.com/openai/v1/chat/completions"
+
+
+def test_injects_caller_id():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport.caller_id = "participant_123"
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert inner.last_request.headers["X-Caller-ID"] == "participant_123"
+
+
+def test_no_caller_id_when_unset():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert "X-Caller-ID" not in inner.last_request.headers
+
+
+def test_failover_on_5xx():
+    failing = FakeTransport(response_status=502)
+    fallback = FakeTransport(response_status=200)
+    transport = TenetTransport(inner=failing, tenet_key="tk_xxx",
+                                original_base_url="https://api.openai.com",
+                                failover=True, fallback_transport=fallback)
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions",
+                            headers={"Authorization": "Bearer sk_xxx"},
+                            json={"model": "gpt-4o"})
+    resp = transport.handle_request(request)
+
+    assert resp.status_code == 200
+    assert fallback.last_request is not None
+    assert fallback.last_request.url.host == "api.openai.com"
+
+
+def test_no_failover_on_4xx():
+    failing = FakeTransport(response_status=401)
+    fallback = FakeTransport(response_status=200)
+    transport = TenetTransport(inner=failing, tenet_key="tk_xxx",
+                                original_base_url="https://api.openai.com",
+                                failover=True, fallback_transport=fallback)
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions",
+                            headers={"Authorization": "Bearer sk_xxx"},
+                            json={"model": "gpt-4o"})
+    resp = transport.handle_request(request)
+
+    assert resp.status_code == 401
+    assert fallback.last_request is None
+
+
+def test_failover_disabled():
+    failing = FakeTransport(response_status=502)
+    transport = TenetTransport(inner=failing, tenet_key="tk_xxx",
+                                original_base_url="https://api.openai.com",
+                                failover=False)
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions",
+                            headers={"Authorization": "Bearer sk_xxx"},
+                            json={"model": "gpt-4o"})
+    resp = transport.handle_request(request)
+
+    assert resp.status_code == 502
+
+
+def test_preserves_body():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+
+    body = {"model": "gpt-4o", "messages": [{"role": "user", "content": "Hello"}], "stream": True}
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json=body)
+    transport.handle_request(request)
+
+    forwarded_body = json.loads(inner.last_request.content)
+    assert forwarded_body["model"] == "gpt-4o"
+    assert forwarded_body["messages"] == [{"role": "user", "content": "Hello"}]
+    assert forwarded_body["stream"] is True

@@ -63,9 +63,11 @@ def test_preserves_auth():
 
 def test_injects_provider_url():
     inner = FakeTransport()
+    # In real usage, the OpenAI client's base_url is swapped to proxy + original path,
+    # so requests arrive with the original path structure (e.g. /openai/v1/chat/completions)
     transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.groq.com/openai")
 
-    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
+    request = httpx.Request("POST", f"{PROXY_URL}/openai/v1/chat/completions", json={"model": "gpt-4o"})
     transport.handle_request(request)
 
     assert inner.last_request.headers["X-Provider-URL"] == "https://api.groq.com/openai/v1/chat/completions"

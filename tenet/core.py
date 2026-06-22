@@ -49,18 +49,25 @@ class TenetTransport(httpx.BaseTransport):
     def _build_proxy_request(self, request: httpx.Request) -> httpx.Request:
         original_url = str(request.url)
         path = urlparse(original_url).path
-        proxy_url = self._proxy_url + path
 
+        # The request URL already has the correct path (OpenAI client constructed it
+        # from the swapped base_url which preserves the original path structure).
+        # Just swap the host back to the original provider.
+        original_parsed = urlparse(self._original_base_url)
+        provider_url = f"{original_parsed.scheme}://{original_parsed.netloc}{path}"
+
+        # The request already points at the proxy (OpenAI client's base_url was changed)
+        # so we just inject headers — no URL rewrite needed
         headers = dict(request.headers)
         headers["X-Tenet-Key"] = self._tenet_key
-        headers["X-Provider-URL"] = self._original_base_url + path
+        headers["X-Provider-URL"] = provider_url
 
         if self.caller_id:
             headers["X-Caller-ID"] = self.caller_id
 
         return httpx.Request(
             method=request.method,
-            url=proxy_url,
+            url=original_url,
             headers=headers,
             content=request.content,
             extensions=request.extensions,
@@ -115,14 +122,14 @@ class TenetTransport(httpx.BaseTransport):
 
 def wrap(client, *, tenet_key: str, failover: bool = True,
          proxy_url: str = DEFAULT_PROXY_URL, timeout: float = DEFAULT_TIMEOUT):
-    original_transport = client._transport
-    original_base_url = str(client._base_url)
+    # Support both raw httpx clients and OpenAI clients (which wrap httpx as _client)
+    http_client = getattr(client, "_client", client)
+    original_transport = http_client._transport
+    original_base_url = str(http_client._base_url)
 
     fallback_transport = original_transport if failover else None
 
-    proxy_transport = httpx.HTTPTransport(
-        verify=True,
-    )
+    proxy_transport = httpx.HTTPTransport(verify=True)
 
     tenet_transport = TenetTransport(
         inner=proxy_transport,
@@ -134,8 +141,11 @@ def wrap(client, *, tenet_key: str, failover: bool = True,
         timeout=timeout,
     )
 
-    client._transport = tenet_transport
-    client._base_url = httpx.URL(proxy_url)
+    http_client._transport = tenet_transport
+    # Also set on the OpenAI client itself — it uses _base_url to construct request URLs
+    if hasattr(client, '_base_url'):
+        new_base = proxy_url.rstrip("/") + urlparse(original_base_url).path
+        client._base_url = httpx.URL(new_base)
     client._tenet_transport = tenet_transport
     return client
 

@@ -48,13 +48,13 @@ class TenetTransport(httpx.BaseTransport):
 
     def _build_proxy_request(self, request: httpx.Request) -> httpx.Request:
         original_url = str(request.url)
-        path = urlparse(original_url).path
+        parsed = urlparse(original_url)
 
-        # The request URL already has the correct path (OpenAI client constructed it
-        # from the swapped base_url which preserves the original path structure).
-        # Just swap the host back to the original provider.
+        # Swap host back to original provider, preserving path + query string
         original_parsed = urlparse(self._original_base_url)
-        provider_url = f"{original_parsed.scheme}://{original_parsed.netloc}{path}"
+        provider_url = f"{original_parsed.scheme}://{original_parsed.netloc}{parsed.path}"
+        if parsed.query:
+            provider_url += f"?{parsed.query}"
 
         # The request already points at the proxy (OpenAI client's base_url was changed)
         # so we just inject headers — no URL rewrite needed
@@ -81,9 +81,11 @@ class TenetTransport(httpx.BaseTransport):
 
     def _build_fallback_request(self, request: httpx.Request) -> httpx.Request:
         path = urlparse(str(request.url)).path
-        fallback_url = self._original_base_url + path
+        original_parsed = urlparse(self._original_base_url)
+        fallback_url = f"{original_parsed.scheme}://{original_parsed.netloc}{path}"
         headers = {k: v for k, v in request.headers.items()
                    if k.lower() not in ("x-tenet-key", "x-provider-url", "x-caller-id")}
+        headers["host"] = original_parsed.netloc
         return httpx.Request(
             method=request.method,
             url=fallback_url,

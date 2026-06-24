@@ -3,7 +3,7 @@ requires = ["setuptools>=42"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tenet-ai"
+name = "tenet-voice"
 version = "0.1.0"
 description = "Route OpenAI-compatible LLM calls through Tenet for production observability"
 readme = "README.md"

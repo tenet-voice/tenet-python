@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tenet.core import set_caller_id
+from tenet.core import set_session_id
 
 
 class TenetLLM:
@@ -10,7 +10,7 @@ class TenetLLM:
         self._inner_llm = llm
         self._failover = failover
         self._proxy_url = proxy_url
-        self._caller_id: str | None = None
+        self._session_id: str | None = None
         self._room_name: str | None = None
         self._room_sid: str | None = None
         self._wrapped = False
@@ -25,18 +25,18 @@ class TenetLLM:
             self._wrapped = True
 
     def set_participant(self, participant):
-        self._caller_id = participant.identity
-        self._update_caller_id()
+        self._session_id = participant.identity
+        self._update_session_id()
 
     def set_room(self, room):
         self._room_name = room.name
         self._room_sid = room.sid
 
-    def _update_caller_id(self):
+    def _update_session_id(self):
         http_client = getattr(self._inner_llm, "_client", None)
-        if http_client and self._caller_id:
+        if http_client and self._session_id:
             try:
-                set_caller_id(http_client, self._caller_id)
+                set_session_id(http_client, self._session_id)
             except ValueError:
                 pass
 

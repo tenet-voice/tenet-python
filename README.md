@@ -48,6 +48,10 @@ llm = TenetLLM(
 | `failover` | `True` | Fall back to direct provider on proxy failure |
 | `proxy_url` | `inference.trytenet.ai` | Custom proxy URL (self-hosted) |
 | `timeout` | `5.0` | Connection timeout in seconds |
+| `session_id` | `None` | Sticky ID for per-caller A/B routing (sent as `X-Tenet-Session-Id`) |
+| `session_tags` | `None` | List of tags for the session (sent as `X-Tenet-Session-Tags`, comma-joined) |
+
+`session_id` and `session_tags` can also be set or cleared after `wrap()` via `tenet.set_session_id(client, id)` / `tenet.clear_session_id(client)` and `tenet.set_session_tags(client, tags)` / `tenet.clear_session_tags(client)`.
 
 ## How It Works
 

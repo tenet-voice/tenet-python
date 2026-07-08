@@ -21,7 +21,7 @@ def test_tenet_llm_delegates_chat():
     inner_llm.chat.assert_called_once_with(chat_ctx="ctx")
 
 
-def test_tenet_llm_sets_caller_id():
+def test_tenet_llm_sets_session_id():
     inner_llm = MagicMock()
     llm = TenetLLM(tenet_key="tk_xxx", llm=inner_llm)
 
@@ -29,7 +29,7 @@ def test_tenet_llm_sets_caller_id():
     participant.identity = "caller_456"
     llm.set_participant(participant)
 
-    assert llm._caller_id == "caller_456"
+    assert llm._session_id == "caller_456"
 
 
 def test_tenet_llm_sets_room_metadata():

@@ -3,7 +3,14 @@ import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
 import json
 
-from tenet.core import TenetTransport, wrap, set_caller_id, clear_caller_id
+from tenet.core import (
+    TenetTransport,
+    wrap,
+    set_session_id,
+    clear_session_id,
+    set_session_tags,
+    clear_session_tags,
+)
 
 PROXY_URL = "https://inference.trytenet.ai"
 
@@ -73,25 +80,36 @@ def test_injects_provider_url():
     assert inner.last_request.headers["X-Provider-URL"] == "https://api.groq.com/openai/v1/chat/completions"
 
 
-def test_injects_caller_id():
+def test_injects_session_id():
     inner = FakeTransport()
     transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
-    transport.caller_id = "participant_123"
+    transport.session_id = "participant_123"
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
     transport.handle_request(request)
 
-    assert inner.last_request.headers["X-Caller-ID"] == "participant_123"
+    assert inner.last_request.headers["X-Tenet-Session-Id"] == "participant_123"
 
 
-def test_no_caller_id_when_unset():
+def test_injects_session_tags():
+    inner = FakeTransport()
+    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport.session_tags = ["beta", "internal"]
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert inner.last_request.headers["X-Tenet-Session-Tags"] == "beta,internal"
+
+
+def test_no_session_id_when_unset():
     inner = FakeTransport()
     transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
     transport.handle_request(request)
 
-    assert "X-Caller-ID" not in inner.last_request.headers
+    assert "X-Tenet-Session-Id" not in inner.last_request.headers
 
 
 def test_failover_on_5xx():

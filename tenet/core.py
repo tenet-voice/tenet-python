@@ -29,7 +29,8 @@ class TenetTransport(httpx.BaseTransport):
         self._fallback = fallback_transport
         self._proxy_url = proxy_url.rstrip("/")
         self._timeout = timeout
-        self.caller_id: str | None = None
+        self.session_id: str | None = None
+        self.session_tags: list[str] | None = None
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         proxy_request = self._build_proxy_request(request)
@@ -62,8 +63,10 @@ class TenetTransport(httpx.BaseTransport):
         headers["X-Tenet-Key"] = self._tenet_key
         headers["X-Provider-URL"] = provider_url
 
-        if self.caller_id:
-            headers["X-Caller-ID"] = self.caller_id
+        if self.session_id:
+            headers["X-Tenet-Session-Id"] = self.session_id
+        if self.session_tags:
+            headers["X-Tenet-Session-Tags"] = ",".join(self.session_tags)
 
         return httpx.Request(
             method=request.method,
@@ -84,7 +87,8 @@ class TenetTransport(httpx.BaseTransport):
         original_parsed = urlparse(self._original_base_url)
         fallback_url = f"{original_parsed.scheme}://{original_parsed.netloc}{path}"
         headers = {k: v for k, v in request.headers.items()
-                   if k.lower() not in ("x-tenet-key", "x-provider-url", "x-caller-id")}
+                   if k.lower() not in ("x-tenet-key", "x-provider-url",
+                                         "x-tenet-session-id", "x-tenet-session-tags")}
         headers["host"] = original_parsed.netloc
         return httpx.Request(
             method=request.method,
@@ -108,7 +112,7 @@ class TenetTransport(httpx.BaseTransport):
             body = json.dumps({
                 "type": "failover",
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "caller_id": self.caller_id or "",
+                "caller_id": self.session_id or "",
                 "error": error,
             })
             telemetry_url = self._proxy_url + "/v1/telemetry"
@@ -123,7 +127,8 @@ class TenetTransport(httpx.BaseTransport):
 
 
 def wrap(client, *, tenet_key: str, failover: bool = True,
-         proxy_url: str = DEFAULT_PROXY_URL, timeout: float = DEFAULT_TIMEOUT):
+         proxy_url: str = DEFAULT_PROXY_URL, timeout: float = DEFAULT_TIMEOUT,
+         session_id: str | None = None, session_tags: list[str] | None = None):
     # Support both raw httpx clients and OpenAI clients (which wrap httpx as _client)
     http_client = getattr(client, "_client", client)
     original_transport = http_client._transport
@@ -148,19 +153,35 @@ def wrap(client, *, tenet_key: str, failover: bool = True,
     if hasattr(client, '_base_url'):
         new_base = proxy_url.rstrip("/") + urlparse(original_base_url).path
         client._base_url = httpx.URL(new_base)
+    tenet_transport.session_id = session_id
+    tenet_transport.session_tags = session_tags
     client._tenet_transport = tenet_transport
     return client
 
 
-def set_caller_id(client, caller_id: str):
+def set_session_id(client, session_id: str):
     transport = getattr(client, "_tenet_transport", None)
     if transport is None:
         raise ValueError("Client has not been wrapped with tenet.wrap()")
-    transport.caller_id = caller_id
+    transport.session_id = session_id
 
 
-def clear_caller_id(client):
+def clear_session_id(client):
     transport = getattr(client, "_tenet_transport", None)
     if transport is None:
         raise ValueError("Client has not been wrapped with tenet.wrap()")
-    transport.caller_id = None
+    transport.session_id = None
+
+
+def set_session_tags(client, session_tags: list[str]):
+    transport = getattr(client, "_tenet_transport", None)
+    if transport is None:
+        raise ValueError("Client has not been wrapped with tenet.wrap()")
+    transport.session_tags = session_tags
+
+
+def clear_session_tags(client):
+    transport = getattr(client, "_tenet_transport", None)
+    if transport is None:
+        raise ValueError("Client has not been wrapped with tenet.wrap()")
+    transport.session_tags = None

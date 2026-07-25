@@ -89,6 +89,16 @@ class TenetTransport(httpx.BaseTransport):
         extensions["timeout"] = timeout
         return extensions
 
+    def _full_timeout(self) -> dict:
+        """Bound every phase — for telemetry only.
+
+        Telemetry is fire-and-forget on a daemon thread with nobody reading the
+        result, so a stalled read leaks one thread per failover. It carries no
+        streaming response, so unlike the proxy request it is safe to cap.
+        """
+        t = self._timeout
+        return {"timeout": {"connect": t, "read": t, "write": t, "pool": t}}
+
     def _do_failover(self, original_request: httpx.Request, error: str) -> httpx.Response:
         fallback_request = self._build_fallback_request(original_request)
         response = self._fallback.handle_request(fallback_request)
@@ -133,7 +143,7 @@ class TenetTransport(httpx.BaseTransport):
                 "POST", telemetry_url,
                 headers={"X-Tenet-Key": self._tenet_key, "Content-Type": "application/json"},
                 content=body.encode(),
-                extensions=self._with_connect_timeout({}),
+                extensions=self._full_timeout(),
             )
             self._inner.handle_request(req)
         except Exception:

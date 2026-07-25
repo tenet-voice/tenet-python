@@ -207,3 +207,23 @@ def test_connect_timeout_does_not_cap_read():
     transport.handle_request(request)
 
     assert inner.last_request.extensions["timeout"]["read"] == 120.0
+
+
+def test_telemetry_bounds_read_not_just_connect():
+    """Telemetry is fire-and-forget on a daemon thread with nobody reading the
+    result — a connect-only timeout still leaks a thread per failover if the
+    server accepts the connection and then stalls. Bound the whole exchange.
+    """
+    inner = FakeTransport()
+    transport = TenetTransport(
+        inner=inner, tenet_key="sk-tnt-xxx",
+        original_base_url="https://api.openai.com", timeout=2.5,
+    )
+
+    transport._send_telemetry("boom")
+
+    timeout = inner.last_request.extensions["timeout"]
+    assert timeout["connect"] == 2.5
+    assert timeout["read"] == 2.5
+    assert timeout["write"] == 2.5
+    assert timeout["pool"] == 2.5

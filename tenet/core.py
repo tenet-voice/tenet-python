@@ -73,8 +73,21 @@ class TenetTransport(httpx.BaseTransport):
             url=original_url,
             headers=headers,
             content=request.content,
-            extensions=request.extensions,
+            extensions=self._with_connect_timeout(request.extensions),
         )
+
+    def _with_connect_timeout(self, extensions: dict) -> dict:
+        """Bound how long we wait to *reach* the proxy before failing over.
+
+        Only `connect` is overridden. A read timeout here would cap the
+        generation itself, killing long streaming responses — the failover
+        path exists for an unreachable proxy, not a slow model.
+        """
+        extensions = dict(extensions or {})
+        timeout = dict(extensions.get("timeout") or {})
+        timeout["connect"] = self._timeout
+        extensions["timeout"] = timeout
+        return extensions
 
     def _do_failover(self, original_request: httpx.Request, error: str) -> httpx.Response:
         fallback_request = self._build_fallback_request(original_request)
@@ -120,6 +133,7 @@ class TenetTransport(httpx.BaseTransport):
                 "POST", telemetry_url,
                 headers={"X-Tenet-Key": self._tenet_key, "Content-Type": "application/json"},
                 content=body.encode(),
+                extensions=self._with_connect_timeout({}),
             )
             self._inner.handle_request(req)
         except Exception:

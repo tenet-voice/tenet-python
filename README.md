@@ -5,17 +5,22 @@ Route OpenAI-compatible LLM calls through [Tenet](https://trytenet.ai) for produ
 ## Install
 
 ```bash
-pip install tenet-ai
+pip install tenet-voice
 ```
 
+The package is `tenet-voice`; the import is `tenet`.
+
 ## Quick Start
+
+Your Tenet key is the org-level `sk-tnt-` key from the Studio (Organization →
+Inference key). Your provider key stays exactly as it is.
 
 ```python
 import openai
 import tenet
 
-client = openai.OpenAI(api_key="sk_xxx")
-client = tenet.wrap(client, tenet_key="tk_xxx")
+client = openai.OpenAI(api_key="sk-...")            # your OpenAI key
+client = tenet.wrap(client, tenet_key="sk-tnt-...")  # your Tenet org key
 
 # Use as normal — all calls routed through Tenet
 response = client.chat.completions.create(
@@ -27,7 +32,7 @@ response = client.chat.completions.create(
 ## LiveKit
 
 ```bash
-pip install tenet-ai[livekit]
+pip install "tenet-voice[livekit]"
 ```
 
 ```python
@@ -35,8 +40,8 @@ from tenet.livekit import TenetLLM
 from livekit.plugins import openai
 
 llm = TenetLLM(
-    tenet_key="tk_xxx",
-    llm=openai.LLM(model="gpt-4o", api_key="sk_xxx"),
+    tenet_key="sk-tnt-...",
+    llm=openai.LLM(model="gpt-4o", api_key="sk-..."),
 )
 ```
 
@@ -47,7 +52,7 @@ llm = TenetLLM(
 | `tenet_key` | required | Tenet API key |
 | `failover` | `True` | Fall back to direct provider on proxy failure |
 | `proxy_url` | `inference.trytenet.ai` | Custom proxy URL (self-hosted) |
-| `timeout` | `5.0` | Connection timeout in seconds |
+| `timeout` | `5.0` | Seconds to wait to *connect* to the proxy before failing over. Does not cap generation time — streaming responses run as long as they need. |
 | `session_id` | `None` | Sticky ID for per-caller A/B routing (sent as `X-Tenet-Session-Id`) |
 | `session_tags` | `None` | List of tags for the session (sent as `X-Tenet-Session-Tags`, comma-joined) |
 

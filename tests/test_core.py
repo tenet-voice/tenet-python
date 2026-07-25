@@ -36,7 +36,7 @@ def make_client(transport=None):
 
 def test_rewrites_url():
     inner = FakeTransport()
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
     transport.handle_request(request)
@@ -46,19 +46,19 @@ def test_rewrites_url():
 
 def test_injects_tenet_key():
     inner = FakeTransport()
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions",
                             headers={"Authorization": "Bearer sk_xxx"},
                             json={"model": "gpt-4o"})
     transport.handle_request(request)
 
-    assert inner.last_request.headers["X-Tenet-Key"] == "tk_xxx"
+    assert inner.last_request.headers["X-Tenet-Key"] == "sk-tnt-xxx"
 
 
 def test_preserves_auth():
     inner = FakeTransport()
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions",
                             headers={"Authorization": "Bearer sk_provider"},
@@ -72,7 +72,7 @@ def test_injects_provider_url():
     inner = FakeTransport()
     # In real usage, the OpenAI client's base_url is swapped to proxy + original path,
     # so requests arrive with the original path structure (e.g. /openai/v1/chat/completions)
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.groq.com/openai")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.groq.com/openai")
 
     request = httpx.Request("POST", f"{PROXY_URL}/openai/v1/chat/completions", json={"model": "gpt-4o"})
     transport.handle_request(request)
@@ -82,7 +82,7 @@ def test_injects_provider_url():
 
 def test_injects_session_id():
     inner = FakeTransport()
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
     transport.session_id = "participant_123"
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
@@ -93,7 +93,7 @@ def test_injects_session_id():
 
 def test_injects_session_tags():
     inner = FakeTransport()
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
     transport.session_tags = ["beta", "internal"]
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
@@ -104,7 +104,7 @@ def test_injects_session_tags():
 
 def test_no_session_id_when_unset():
     inner = FakeTransport()
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
 
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
     transport.handle_request(request)
@@ -115,7 +115,7 @@ def test_no_session_id_when_unset():
 def test_failover_on_5xx():
     failing = FakeTransport(response_status=502)
     fallback = FakeTransport(response_status=200)
-    transport = TenetTransport(inner=failing, tenet_key="tk_xxx",
+    transport = TenetTransport(inner=failing, tenet_key="sk-tnt-xxx",
                                 original_base_url="https://api.openai.com",
                                 failover=True, fallback_transport=fallback)
 
@@ -132,7 +132,7 @@ def test_failover_on_5xx():
 def test_no_failover_on_4xx():
     failing = FakeTransport(response_status=401)
     fallback = FakeTransport(response_status=200)
-    transport = TenetTransport(inner=failing, tenet_key="tk_xxx",
+    transport = TenetTransport(inner=failing, tenet_key="sk-tnt-xxx",
                                 original_base_url="https://api.openai.com",
                                 failover=True, fallback_transport=fallback)
 
@@ -147,7 +147,7 @@ def test_no_failover_on_4xx():
 
 def test_failover_disabled():
     failing = FakeTransport(response_status=502)
-    transport = TenetTransport(inner=failing, tenet_key="tk_xxx",
+    transport = TenetTransport(inner=failing, tenet_key="sk-tnt-xxx",
                                 original_base_url="https://api.openai.com",
                                 failover=False)
 
@@ -161,7 +161,7 @@ def test_failover_disabled():
 
 def test_preserves_body():
     inner = FakeTransport()
-    transport = TenetTransport(inner=inner, tenet_key="tk_xxx", original_base_url="https://api.openai.com")
+    transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
 
     body = {"model": "gpt-4o", "messages": [{"role": "user", "content": "Hello"}], "stream": True}
     request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json=body)
@@ -171,3 +171,39 @@ def test_preserves_body():
     assert forwarded_body["model"] == "gpt-4o"
     assert forwarded_body["messages"] == [{"role": "user", "content": "Hello"}]
     assert forwarded_body["stream"] is True
+
+
+def test_applies_connect_timeout_to_proxy_request():
+    """wrap(timeout=...) must actually reach the transport.
+
+    It was accepted and stored but never applied, so the documented 5s
+    connect timeout did nothing and a hung proxy could stall a call
+    indefinitely instead of failing over.
+    """
+    inner = FakeTransport()
+    transport = TenetTransport(
+        inner=inner, tenet_key="sk-tnt-xxx",
+        original_base_url="https://api.openai.com", timeout=2.5,
+    )
+
+    request = httpx.Request("POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"})
+    transport.handle_request(request)
+
+    assert inner.last_request.extensions["timeout"]["connect"] == 2.5
+
+
+def test_connect_timeout_does_not_cap_read():
+    """Streaming generations outlive the connect timeout; only connect is bounded."""
+    inner = FakeTransport()
+    transport = TenetTransport(
+        inner=inner, tenet_key="sk-tnt-xxx",
+        original_base_url="https://api.openai.com", timeout=2.5,
+    )
+
+    request = httpx.Request(
+        "POST", f"{PROXY_URL}/v1/chat/completions", json={"model": "gpt-4o"},
+        extensions={"timeout": {"connect": 60.0, "read": 120.0, "write": 60.0, "pool": 60.0}},
+    )
+    transport.handle_request(request)
+
+    assert inner.last_request.extensions["timeout"]["read"] == 120.0

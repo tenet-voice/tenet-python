@@ -5,10 +5,10 @@ Route OpenAI-compatible LLM calls through [Tenet](https://trytenet.ai) for produ
 ## Install
 
 ```bash
-pip install tenet-voice
+pip install tenet-router
 ```
 
-The package is `tenet-voice`; the import is `tenet`.
+The package is `tenet-router`; the import is `tenet`.
 
 ## Quick Start
 
@@ -32,7 +32,7 @@ response = client.chat.completions.create(
 ## LiveKit
 
 ```bash
-pip install "tenet-voice[livekit]"
+pip install "tenet-router[livekit]"
 ```
 
 ```python

@@ -1,13 +1,37 @@
 from __future__ import annotations
 
 import threading
+from typing import Annotated
 from urllib.parse import urlparse
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator
 
 
 DEFAULT_PROXY_URL = "https://inference.trytenet.ai"
 DEFAULT_TIMEOUT = 5.0
+
+
+class _TransportConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    tenet_key: str = Field(min_length=1)
+    original_base_url: str
+    proxy_url: str
+    timeout: float = Field(gt=0)
+
+    @field_validator("original_base_url", "proxy_url")
+    @classmethod
+    def validate_http_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("must be an absolute HTTP(S) URL")
+        return value.rstrip("/")
+
+
+_non_empty_string = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+_session_id_adapter = TypeAdapter(_non_empty_string)
+_session_tags_adapter = TypeAdapter(list[_non_empty_string])
 
 
 class TenetTransport(httpx.BaseTransport):
@@ -22,13 +46,19 @@ class TenetTransport(httpx.BaseTransport):
         proxy_url: str = DEFAULT_PROXY_URL,
         timeout: float = DEFAULT_TIMEOUT,
     ):
+        config = _TransportConfig(
+            tenet_key=tenet_key,
+            original_base_url=original_base_url,
+            proxy_url=proxy_url,
+            timeout=timeout,
+        )
         self._inner = inner
-        self._tenet_key = tenet_key
-        self._original_base_url = original_base_url.rstrip("/")
+        self._tenet_key = config.tenet_key
+        self._original_base_url = config.original_base_url
         self._failover = failover
         self._fallback = fallback_transport
-        self._proxy_url = proxy_url.rstrip("/")
-        self._timeout = timeout
+        self._proxy_url = config.proxy_url
+        self._timeout = config.timeout
         self.session_id: str | None = None
         self.session_tags: list[str] | None = None
 
@@ -177,8 +207,12 @@ def wrap(client, *, tenet_key: str, failover: bool = True,
     if hasattr(client, '_base_url'):
         new_base = proxy_url.rstrip("/") + urlparse(original_base_url).path
         client._base_url = httpx.URL(new_base)
-    tenet_transport.session_id = session_id
-    tenet_transport.session_tags = session_tags
+    tenet_transport.session_id = (
+        _session_id_adapter.validate_python(session_id) if session_id is not None else None
+    )
+    tenet_transport.session_tags = (
+        _session_tags_adapter.validate_python(session_tags) if session_tags is not None else None
+    )
     client._tenet_transport = tenet_transport
     return client
 
@@ -187,7 +221,7 @@ def set_session_id(client, session_id: str):
     transport = getattr(client, "_tenet_transport", None)
     if transport is None:
         raise ValueError("Client has not been wrapped with tenet.wrap()")
-    transport.session_id = session_id
+    transport.session_id = _session_id_adapter.validate_python(session_id)
 
 
 def clear_session_id(client):
@@ -201,7 +235,7 @@ def set_session_tags(client, session_tags: list[str]):
     transport = getattr(client, "_tenet_transport", None)
     if transport is None:
         raise ValueError("Client has not been wrapped with tenet.wrap()")
-    transport.session_tags = session_tags
+    transport.session_tags = _session_tags_adapter.validate_python(session_tags)
 
 
 def clear_session_tags(client):

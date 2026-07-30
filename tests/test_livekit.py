@@ -14,6 +14,7 @@ def test_tenet_llm_stores_config():
 
 def test_tenet_llm_delegates_chat():
     inner_llm = MagicMock()
+    inner_llm._client = None
     inner_llm.chat = MagicMock(return_value="response")
     llm = TenetLLM(tenet_key="sk-tnt-xxx", llm=inner_llm)
 

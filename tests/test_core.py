@@ -44,6 +44,29 @@ def test_rewrites_url():
     assert inner.last_request.url.host == "inference.trytenet.ai"
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("tenet_key", ""),
+        ("original_base_url", "not-a-url"),
+        ("proxy_url", "ftp://inference.trytenet.ai"),
+        ("timeout", 0),
+    ],
+)
+def test_rejects_invalid_transport_configuration(field, value):
+    kwargs = {
+        "inner": FakeTransport(),
+        "tenet_key": "sk-tnt-xxx",
+        "original_base_url": "https://api.openai.com",
+        "proxy_url": PROXY_URL,
+        "timeout": 5.0,
+    }
+    kwargs[field] = value
+
+    with pytest.raises(ValueError):
+        TenetTransport(**kwargs)
+
+
 def test_injects_tenet_key():
     inner = FakeTransport()
     transport = TenetTransport(inner=inner, tenet_key="sk-tnt-xxx", original_base_url="https://api.openai.com")
